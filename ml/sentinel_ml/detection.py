@@ -42,7 +42,7 @@ def assign_level(boxes, centres, s, rng, radius=2.5):
     """Return (gt_index per cell or -1). boxes [G,4], centres [P,2]."""
     P = centres.shape[0]
     if boxes.numel() == 0:
-        return torch.full((P,), -1, dtype=torch.long)
+        return torch.full((P,), -1, dtype=torch.long, device=centres.device)
     cx, cy = centres[:, 0:1], centres[:, 1:2]
     l, t = cx - boxes[None, :, 0], cy - boxes[None, :, 1]
     r, b = boxes[None, :, 2] - cx, boxes[None, :, 3] - cy
@@ -118,9 +118,16 @@ def giou_loss(pred, gt):
     return (1 - iou + (carea - union) / carea).sum()
 
 
-def detection_loss(outs, targets, n_kpt=0, strides=STRIDES):
+def detection_loss(outs, targets, n_kpt=0, strides=STRIDES, prebuilt=None):
+    """``prebuilt``: the output of ``build_targets`` for these targets (e.g. computed in DataLoader
+    workers on CPU and moved to the GPU); otherwise targets are assigned here."""
     shapes = [o.shape[-2:] for o in outs]
-    tg = build_targets(targets, shapes, strides, n_kpt)
+    if prebuilt is not None:
+        tg = prebuilt
+        for (idx, _, _, _), sh in zip(tg, shapes):
+            assert idx.shape[1] == sh[0] * sh[1], "prebuilt targets do not match the output shapes"
+    else:
+        tg = build_targets(targets, shapes, strides, n_kpt)
     l_obj = l_box = l_kpt = 0.0
     npos = 0
     for o, s, (idx, gtb, gtk, c) in zip(outs, strides, tg):

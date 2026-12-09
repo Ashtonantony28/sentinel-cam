@@ -33,6 +33,10 @@ def main(argv=None):
     ap.add_argument("--qat-lr", type=float, default=3e-4)
     ap.add_argument("--bs", type=int, default=32)
     ap.add_argument("--out", default=None, help="output .onnx (default next to the checkpoint)")
+    ap.add_argument("--eval-map", type=int, default=0, metavar="N",
+                    help="detectors: also report mAP@0.5 of the float and int8 ONNX on the first N val images "
+                         "(-1 = all); written to <out>.eval.json")
+    ap.add_argument("--ort-threads", type=int, default=os.cpu_count() or 1)
     pre = ap.parse_known_args(argv)[0]
     kind, kw, model = checkpoint.load(pre.ckpt)
     add_data_args(ap, kind)
@@ -78,6 +82,19 @@ def main(argv=None):
     print("parity float vs int8:", json.dumps(par))
     with open(os.path.splitext(out)[0] + ".opset.txt", "w") as f:
         f.write("".join(o + "\n" for o in rep["op_set"]))
+    if a.eval_map and kind != "emb":
+        from torch.utils.data import Subset
+
+        from .train import eval_detector
+
+        n_kpt = 5 if kind == "face" else 0
+        vs = val_ds if a.eval_map < 0 else Subset(val_ds, range(min(a.eval_map, len(val_ds))))
+        res = {"n_val": len(vs), "mode": a.mode}
+        for name, path in (("float_onnx", f_onnx), ("int8_onnx", out)):
+            res[f"map50_{name}"] = eval_detector(OrtModel(path, threads=a.ort_threads), vs, n_kpt=n_kpt)[0]
+        print("mAP@0.5:", json.dumps(res))
+        with open(os.path.splitext(out)[0] + ".eval.json", "w") as f:
+            json.dump(res, f, indent=2)
     print(f"op-set hash {rep['op_set_sha256']} (op list: {os.path.splitext(out)[0]}.opset.txt)")
     print(f"wrote {out}")
     return 0 if not rep["violations"] else 1

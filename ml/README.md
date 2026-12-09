@@ -121,6 +121,11 @@ python -m sentinel_ml.train_embedder --faceid-root /data/casia_aligned_112 --fac
 python -m sentinel_ml.export --ckpt artifacts/person/person_float.pt --mode qat --coco-root /data/coco
 ```
 
+On a GPU (`--device cuda --workers N`, with `--resume` from per-epoch state) target assignment runs in the
+DataLoader workers on CPU, so the maths is the same as the CPU path. `python -m sentinel_ml.export ...
+--eval-map -1` also reports mAP@0.5 of the float and int8 ONNX on the whole val set.
+`notebooks/sentinel_coco_colab.ipynb` runs COCO-person end to end on Colab.
+
 The expected layouts are in `sentinel_ml/data/real.py`, and each loader is tested on tiny fake files
 in that format. Check dataset licences: several face-ID sets are research-only.
 
