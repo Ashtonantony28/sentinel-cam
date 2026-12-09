@@ -56,11 +56,12 @@ def cosine_lr(opt, base, step, total, warmup=50):
 
 def train_detector(model, ds, epochs=10, bs=32, lr=3e-3, n_kpt=0, aux_weight=0.2, log=print, wd=1e-4,
                    max_steps=None, freeze_bn=False, device="cpu", workers=0, input_size=None,
-                   state_path=None, seed=0):
+                   state_path=None, seed=0, budget_min=None):
     """``state_path``: if given, model/optimiser/step are saved there at the end of every epoch and
     training resumes from it when it exists (Colab disconnects). Resuming restarts at the next epoch
     boundary with a reshuffled loader (seeded by epoch), so a resumed run is not bit-identical to an
-    uninterrupted one."""
+    uninterrupted one. ``budget_min``: after the first epoch, cut ``epochs`` so the whole run fits the
+    wall-clock budget (the cosine schedule is re-targeted to the new total from then on)."""
     model.to(device)
     model.train()
     if freeze_bn:
@@ -75,14 +76,19 @@ def train_detector(model, ds, epochs=10, bs=32, lr=3e-3, n_kpt=0, aux_weight=0.2
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr, weight_decay=wd)
     total = epochs * len(dl) if max_steps is None else min(max_steps, epochs * len(dl))
     has_aux = getattr(model, "cfg", None) is not None and model.cfg.feat_dim > 0
-    step, t0, hist, ep0 = 0, time.time(), [], 0
+    step, t0, hist, ep0, budget_epochs = 0, time.time(), [], 0, None
     if state_path and os.path.exists(state_path):
         st = torch.load(state_path, map_location=device, weights_only=False)
         model.load_state_dict(st["model"])
         opt.load_state_dict(st["opt"])
         step, ep0, hist = st["step"], st["epoch"] + 1, st["hist"]
+        if st.get("budget_epochs") and st["budget_epochs"] < epochs:   # keep a budget cut across restarts
+            epochs = budget_epochs = st["budget_epochs"]
+            total = epochs * len(dl) if max_steps is None else min(max_steps, epochs * len(dl))
         log(f"  resumed from {state_path}: epoch {ep0}, step {step}")
-    for ep in range(ep0, epochs):
+    ep = ep0
+    while ep < epochs:
+        t_ep = time.time()
         dl.generator.manual_seed(seed * 100003 + ep)
         for batch in dl:
             if prebuild:
@@ -111,13 +117,20 @@ def train_detector(model, ds, epochs=10, bs=32, lr=3e-3, n_kpt=0, aux_weight=0.2
                     " ".join(f"{k}={v:.3f}" for k, v in parts.items()) + f" ({time.time() - t0:.0f}s)")
             if step >= total:
                 break
+        if budget_min and ep == ep0 and max_steps is None:
+            fit = max(ep + 1, int(budget_min * 60 / max(time.time() - t_ep, 1e-6)))
+            if fit < epochs:
+                log(f"  time budget {budget_min} min: {epochs} -> {fit} epochs")
+                epochs, total, budget_epochs = fit, fit * len(dl), fit
         if state_path:
             tmp = state_path + ".tmp"
             torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "step": step, "epoch": ep,
-                        "hist": hist}, tmp)
+                        "hist": hist, "budget_epochs": budget_epochs}, tmp)
             os.replace(tmp, state_path)
         if step >= total:
             break
+        ep += 1
+    train_detector.epochs_run = ep + 1 - ep0
     return hist
 
 

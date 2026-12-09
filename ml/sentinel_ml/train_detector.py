@@ -36,6 +36,7 @@ def main(argv=None):
     ap.add_argument("--out", default=None)
     ap.add_argument("--device", default="cpu", help="cpu or cuda (real datasets on a GPU)")
     ap.add_argument("--workers", type=int, default=0, help="DataLoader worker processes")
+    ap.add_argument("--budget-min", type=float, default=None, help="cut epochs to fit this many minutes")
     ap.add_argument("--resume", action="store_true", help="resume from <out>/<task>_train_state.pt")
     add_data_args(ap, args_task := (ap.parse_known_args(argv)[0].task))
     a = ap.parse_args(argv)
@@ -54,7 +55,8 @@ def main(argv=None):
     print(f"{a.task}: {count_params(model):,} params, {len(train_ds)} train / {len(val_ds)} val")
     t0 = time.time()
     train_detector(model, train_ds, epochs=a.epochs, bs=a.bs, lr=a.lr, n_kpt=n_kpt, max_steps=a.max_steps,
-                   device=a.device, workers=a.workers, input_size=kw["input_size"], state_path=state, seed=a.seed)
+                   device=a.device, workers=a.workers, input_size=kw["input_size"], state_path=state, seed=a.seed,
+                   budget_min=a.budget_min)
     train_s = time.time() - t0
     ap50, _ = eval_detector(torch_predictor(model), val_ds, n_kpt=n_kpt)
     model.cpu()
@@ -65,7 +67,7 @@ def main(argv=None):
     with open(os.path.join(out, "train_metrics.json"), "w") as f:
         json.dump({"map50": ap50, "n_train": len(train_ds), "n_val": len(val_ds), "train_s": round(train_s, 1),
                    "device": a.device if a.device == "cpu" else torch.cuda.get_device_name(0),
-                   "epochs": a.epochs, "bs": a.bs, "lr": a.lr}, f, indent=2)
+                   "epochs": a.epochs, "epochs_last_session": getattr(train_detector, "epochs_run", None), "bs": a.bs, "lr": a.lr}, f, indent=2)
     print(f"saved {ck}")
     return ap50
 
