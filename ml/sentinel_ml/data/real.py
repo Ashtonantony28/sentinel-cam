@@ -61,7 +61,7 @@ class BoxDataset(Dataset):
         path, boxes, kpts = self.items[i]
         img, s, (px, py) = letterbox(_load_rgb(path), self.size)
         b = np.asarray(boxes, np.float32).reshape(-1, 4) * s + [px, py, px, py]
-        k = (np.zeros((len(b), self.n_kpt, 2), np.float32) if kpts is None
+        k = (np.full((len(b), self.n_kpt, 2), np.nan, np.float32) if kpts is None  # NaN = unlabelled (masked in the loss)
              else np.asarray(kpts, np.float32).reshape(-1, self.n_kpt, 2) * s + [px, py])
         keep = np.minimum(b[:, 2] - b[:, 0], b[:, 3] - b[:, 1]) >= self.min_size
         b, k = b[keep], k[keep]

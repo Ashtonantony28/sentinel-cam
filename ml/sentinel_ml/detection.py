@@ -143,7 +143,11 @@ def detection_loss(outs, targets, n_kpt=0, strides=STRIDES, prebuilt=None):
             l_box = l_box + giou_loss(pb, gtb[pos])
             if n_kpt:
                 tk = (gtk[pos].reshape(-1, n_kpt, 2) - cc[:, None]) / s
-                l_kpt = l_kpt + F.smooth_l1_loss(pp[:, 5:].reshape(-1, n_kpt, 2), tk, reduction="sum") / n_kpt
+                # Faces without landmark labels carry NaN keypoints: they train the box, not the landmarks.
+                lab = ~torch.isnan(tk).flatten(1).any(1)
+                if lab.any():
+                    l_kpt = l_kpt + F.smooth_l1_loss(pp[:, 5:].reshape(-1, n_kpt, 2)[lab], tk[lab],
+                                                     reduction="sum") / n_kpt
             npos += int(pos.sum())
     npos = max(npos, 1)
     f = lambda v: float(v.detach()) if torch.is_tensor(v) else float(v)  # noqa: E731
