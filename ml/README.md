@@ -188,7 +188,7 @@ The onnxruntime-PTQ cross-check misses one tolerance: the person 64-d feature co
 
 ## Results (real COCO-person, Colab L4, 2026-12-09)
 
-`notebooks/sentinel_coco_colab.ipynb` settings: person detector (width 0.5, 128 px input), trained on all
+`notebooks/sentinel_coco_colab.ipynb` settings: person detector (default width 1.0, 222k parameters, 256 px input), trained on all
 118,287 COCO train2017 images (images without people are negatives), evaluated on all 5,000 val2017
 images, batch 128, lr 3e-3, 60-minute wall-clock budget (17 of the 30 scheduled epochs, 3,463 s).
 
@@ -203,8 +203,8 @@ images, batch 128, lr 3e-3, 60-minute wall-clock budget (17 of the 30 scheduled 
   PTQ remains enough. QAT with 300 steps gives no extra benefit here.
 - The int8 graphs pass the Neural-ART allowlist check with 0 float compute inputs (op-set hash `e883bf5e…`).
 - Real data is much harder than the synthetic set (89.6 % above), so the synthetic numbers should not be
-  quoted as accuracy. 46 % at 128 px and 0.11 GMAC is a small-model, low-resolution number; it is not
-  comparable to COCO leaderboard detectors that run at 640 px.
+  quoted as accuracy. 46 % from a 222k-parameter model at 256 px is a microcontroller-class number; it is
+  not comparable to COCO leaderboard detectors with millions of parameters at 640 px.
 - The checkpoints from this run were not retained (the Colab runtime disk was recycled before they were
   copied out); the numbers come from the run's logged output. A second run that saves to Drive will
   regenerate them.
