@@ -121,6 +121,11 @@ python -m sentinel_ml.train_embedder --faceid-root /data/casia_aligned_112 --fac
 python -m sentinel_ml.export --ckpt artifacts/person/person_float.pt --mode qat --coco-root /data/coco
 ```
 
+On a GPU (`--device cuda --workers N`, with `--resume` from per-epoch state) target assignment runs in the
+DataLoader workers on CPU, so the maths is the same as the CPU path. `python -m sentinel_ml.export ...
+--eval-map -1` also reports mAP@0.5 of the float and int8 ONNX on the whole val set.
+`notebooks/sentinel_coco_colab.ipynb` runs COCO-person end to end on Colab.
+
 The expected layouts are in `sentinel_ml/data/real.py`, and each loader is tested on tiny fake files
 in that format. Check dataset licences: several face-ID sets are research-only.
 
@@ -180,6 +185,29 @@ With the file's fixed per-inference overhead (0.153 mJ) added: person 0.555 mJ, 
 
 The onnxruntime-PTQ cross-check misses one tolerance: the person 64-d feature cosine minimum is 0.9475, below the 0.97 tolerance. Its MinMax calibration of the pooled feature is coarser than torch.ao's. The shipping paths are torch.ao PTQ and QAT, and both pass.
 
+
+## Results (real COCO-person, Colab L4, 2026-12-09)
+
+`notebooks/sentinel_coco_colab.ipynb` settings: person detector (default width 1.0, 222k parameters, 256 px input), trained on all
+118,287 COCO train2017 images (images without people are negatives), evaluated on all 5,000 val2017
+images, batch 128, lr 3e-3, 60-minute wall-clock budget (17 of the 30 scheduled epochs, 3,463 s).
+
+| Model | mAP@0.5 on val2017 (person, 5,000 images) |
+|---|---|
+| float (torch) | 46.3 % |
+| float ONNX | 46.3 % |
+| int8 PTQ ONNX (torch.ao) | 45.6 % |
+| int8 QAT ONNX (300 steps) | 45.6 % |
+
+- The int8 gap on real data is 0.7 mAP for both PTQ and QAT, inside the 2-mAP rule of PLAN.md §5.2, so
+  PTQ remains enough. QAT with 300 steps gives no extra benefit here.
+- The int8 graphs pass the Neural-ART allowlist check with 0 float compute inputs (op-set hash `e883bf5e…`).
+- Real data is much harder than the synthetic set (89.6 % above), so the synthetic numbers should not be
+  quoted as accuracy. 46 % from a 222k-parameter model at 256 px is a microcontroller-class number; it is
+  not comparable to COCO leaderboard detectors with millions of parameters at 640 px.
+- The checkpoints from this run were not retained (the Colab runtime disk was recycled before they were
+  copied out); the numbers come from the run's logged output. A second run that saves to Drive will
+  regenerate them.
 
 What the tables show:
 
